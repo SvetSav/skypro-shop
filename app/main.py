@@ -11,6 +11,7 @@ app = FastAPI(
 # Подключаем главный роутер API v1
 app.include_router(api_router, prefix="/api/v1")
 
+
 @app.get("/health", tags=["system"])
 def health_check():
     """
