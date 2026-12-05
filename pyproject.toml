@@ -1,0 +1,15 @@
+[tool.ruff]
+# Целевая версия Python — 3.14
+target-version = "py314"
+line-length = 88
+src = ["app"]
+
+[tool.ruff.lint]
+# Базовый набор правил: pycodestyle (E, W), Pyflakes (F), isort (I)
+select = ["E", "W", "F", "I"]
+ignore = []
+
+[tool.ruff.format]
+# Форматирование в стиле Black (ruff format заменяет black)
+quote-style = "double"
+indent-style = "space"
