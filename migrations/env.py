@@ -6,7 +6,9 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-# Импортируем наши настройки и Base
+# Импортируем настройки, Base и регистрируем модели в Base.metadata,
+# чтобы Alembic видел их при --autogenerate.
+from app import models  # noqa: E402, F401
 from app.core.config import settings  # noqa: E402
 from app.db.base import Base  # noqa: E402
 
