@@ -23,10 +23,17 @@ class Settings(BaseSettings):
     POSTGRES_PASSWORD: str
     POSTGRES_DB: str
     DATABASE_URL: str
+    TEST_DATABASE_URL: str | None = None
 
     # App
     APP_NAME: str = "Skypro Shop API"
-    APP_VERSION: str = "0.2.0"
+    APP_VERSION: str = "0.4.0"
+
+    # Auth
+    SECRET_KEY: str  # НЕТ default — fail fast, если не задан
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
 
 # Синглтон: один экземпляр на процесс
