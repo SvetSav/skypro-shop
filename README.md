@@ -1,0 +1,263 @@
+# Skypro Shop API
+
+API backend для сервиса покупки товаров для авторизованных пользователей.
+
+## О проекте
+
+Сервис позволяет:
+- Регистрироваться и авторизовываться (JWT + opaque refresh-token).
+- Просматривать список активных товаров (для авторизованных пользователей).
+- Управлять товарами (только для администратора): добавление, редактирование, soft delete.
+- Управлять корзиной: добавление/удаление товаров, очистка, подсчёт общей стоимости.
+
+## Технологический стек
+
+| Слой | Технология |
+|---|---|
+| Язык | Python 3.14 |
+| Web-фреймворк | FastAPI 0.115+ |
+| ORM | SQLAlchemy 2.0 (async) |
+| БД | PostgreSQL 16 |
+| Драйвер БД | asyncpg 0.31+ |
+| Миграции | Alembic (async template) |
+| Конфиг | pydantic-settings 2.6+ |
+| JWT | PyJWT 2.15+ (HS256) |
+| Хеширование паролей | pwdlib + bcrypt |
+| Тесты | pytest + pytest-asyncio + httpx (AsyncClient) |
+| Линтер | ruff (замена black + isort + flake8) |
+| Контейнеризация | Docker + docker-compose |
+| CI | GitHub Actions (будет добавлен на финальном этапе) |
+
+## Структура проекта
+```
+skypro-shop/
+├── app/
+│   ├── api/
+│   │   ├── deps.py                     
+│   │   └── v1/
+│   │       ├── api.py                 
+│   │       └── endpoints/
+│   │           ├── auth.py              
+│   │           └── health.py            
+│   ├── core/
+│   │   ├── config.py                    
+│   │   ├── security.py                  
+│   │   └── exceptions.py               
+│   ├── db/
+│   │   ├── base.py                      
+│   │   └── session.py                   
+│   ├── models/
+│   │   ├── __init__.py                  
+│   │   ├── user.py                      
+│   │   ├── product.py                   
+│   │   └── refresh_token.py            
+│   ├── schemas/
+│   │   ├── __init__.py
+│   │   ├── user.py                      
+│   │   ├── product.py                   
+│   │   └── auth.py                      
+│   ├── services/
+│   │   └── auth_service.py              
+│   ├── tests/
+│   │   ├── conftest.py                 
+│   │   └── test_auth.py                 
+│   └── main.py                          
+├── migrations/
+│   ├── versions/
+│   │   ├── <hash>_init.py                                 
+│   │   ├── <hash>_add_user_and_product_tables.py         
+│   │   └── <hash>_add_refresh_tokens_table.py             
+│   ├── env.py                           
+│   ├── script.py.mako                  
+│   └── README                        
+├── .env.example                  
+├── .gitignore                          
+├── alembic.ini                       
+├── docker-compose.yml              
+├── Dockerfile                    
+├── pyproject.toml                      
+├── requirements.txt                   
+└── README.md                    
+```
+
+
+## Требования
+
+- **Python 3.14** (проверено на 3.14.0)
+- **Docker Desktop** (Windows/macOS/Linux) — для запуска контейнеров `app` и `db`
+- **Git** — для клонирования репозитория
+
+## Установка и запуск
+
+### 1. Клонировать репозиторий
+
+```
+git clone https://github.com/SvetSav/skypro-shop.git
+cd skypro-shop
+```
+
+### 2. Создать локальный .env из шаблона
+
+```
+Copy-Item .env.example .env
+```
+
+Откройте .env и задайте значения:
+
+SECRET_KEY — сгенерируйте через python -c "import secrets; print(secrets.token_hex(32))"
+
+Остальное можно оставить по умолчанию для локальной разработки.
+
+### 3. Запустить контейнеры
+
+```
+docker compose up --build -d
+```
+
+Что произойдёт:
+
+Соберётся образ приложения (python:3.14-slim + зависимости).
+
+Запустится контейнер skypro_db (PostgreSQL 16) с healthcheck.
+
+Запустится контейнер skypro_app (uvicorn на порту 8000).
+
+⚠️ Если на вашей машине уже установлен локальный PostgreSQL на порту 5432 — он конфликтует с Docker. 
+В docker-compose.yml для сервиса db используется проброс 5433:5432 (внешний порт 5433 → внутренний 5432). 
+Если у вас свободен 5432 — можно вернуть 5432:5432.
+
+### 4. Применить миграции
+
+```
+docker compose exec app alembic upgrade head
+```
+
+Ожидается:
+
+```
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade ... -> ..., add refresh_tokens table
+```
+
+### 5. Проверить работоспособность
+
+```
+curl http://localhost:8000/health
+# {"status":"ok"}
+```
+
+Swagger-документация: http://localhost:8000/docs
+
+### 6. Создать первого администратора
+Публичного эндпоинта смены роли нет — это осознанное решение (вектор эскалации привилегий). 
+Первый админ создаётся через CLI:
+
+```
+docker compose exec app python -m app.cli create-admin --email admin@example.com --password 'StrongPass1!'
+```
+
+(CLI будет добавлен на следующем этапе — Этап 5.)
+
+## Запуск тестов
+
+```
+# Убедитесь, что контейнер db запущен
+docker compose up -d db
+
+# Создайте тестовую БД (один раз)
+docker compose exec db psql -U skypro_user -d skypro_db -c "CREATE DATABASE skypro_test_db;"
+
+# Запустите тесты
+pytest -v
+```
+
+Ожидается: все тесты PASSED, покрытие TOTAL ≥ 75% (проверка: pytest --cov=app --cov-report=term-missing).
+
+## Особенности на Windows
+В тестах используется драйвер psycopg (async) вместо asyncpg, 
+потому что asyncpg 0.31 на Python 3.14 + Windows нестабилен на уровне TCP (ConnectionResetError). 
+В production (Docker/Linux) используется asyncpg — быстрый нативный драйвер. 
+Подробнее — в разделе «Известные ограничения».
+
+## Линтер
+
+```
+ruff check .        # проверка
+ruff format .       # форматирование (замена black)
+ruff check --fix .  # автоисправления
+```
+
+Конфигурация — в pyproject.toml. Правила: pycodestyle (E, W), Pyflakes (F), isort (I).
+
+| Метод | Путь | Доступ | Описание |
+|---|---|---|---|
+| GET | `/health` | Публичный | Проверка работоспособности |
+| POST | `/api/v1/auth/register` | Публичный | Регистрация |
+| POST | `/api/v1/auth/login` | Публичный | Логин (email или phone + password) |
+| POST | `/api/v1/auth/refresh` | Публичный | Ротация refresh-token |
+| POST | `/api/v1/auth/logout` | Публичный | Отзыв refresh-token |
+| GET | `/api/v1/auth/me` | Авторизованный | Профиль текущего пользователя |
+
+Планируются (Этапы 5–6): GET /api/v1/products, POST/PATCH/DELETE /api/v1/products/{id} (только админ), POST /api/v1/cart/items, DELETE /api/v1/cart/items/{id}, DELETE /api/v1/cart, GET /api/v1/cart/total.
+
+## Примеры запросов (curl)
+
+Регистрация
+```
+curl -X POST http://localhost:8000/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"full_name":"Test User","email":"test@example.com","phone":"+71234567890","password":"StrongPass1!","confirm_password":"StrongPass1!"}'
+```
+Windows PowerShell: используйте curl.exe (с расширением) вместо curl — в PowerShell curl это алиас Invoke-WebRequest, 
+не поддерживающий флаги -X, -H, -d.
+
+Логин
+```
+curl -X POST http://localhost:8000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"login":"test@example.com","password":"StrongPass1!"}'
+  ```
+Проверка 401 с точным телом (требование ТЗ)
+```
+curl http://localhost:8000/api/v1/auth/me
+# {"code":401,"message":"Unauthorized"}
+```
+
+## Известные ограничения и принятые решения
+### Трактовка ТЗ по паролю
+ТЗ требует: «≥8 символов, только латиница, ≥1 uppercase, ≥1 спецсимвол $%&!:».
+
+Трактовка: «только латиница» = запрет кириллицы; цифры разрешены; спецсимволы — строго из набора $%&!:. 
+Сверх ТЗ добавлены требования lowercase и digit — стандартная практика безопасности.
+
+Если трактовка не верна — это одна строка в app/schemas/user.py::validate_password: удалить (?=.*[a-z]) и (?=.*\d) 
+из регулярного выражения.
+
+### Refresh-token — opaque, не JWT
+JWT-refresh нельзя отозвать без чёрного списка. Opaque-token (случайная строка) с записью в БД решает это: 
+при /refresh — ротация, при /logout — revoked=True. В БД хранится только SHA-256-хеш токена (не сам токен),
+поэтому утечка БД не даёт восстановить рабочие refresh-токены.
+
+### Пароли — bcrypt, не sha256
+Пароль — низкая энтропия, нужен медленный bcrypt (защита от брутфорса).
+Refresh — 256 бит энтропии, можно быстрый sha256 (детерминированный, индексируемый).
+
+### 401 — точное тело
+Все защищённые эндпоинты возвращают ровно {"code": 401, "message": "Unauthorized"} с HTTP-статусом 401.
+Реализовано глобальным exception handler'ом (app/core/exceptions.py), а не стандартным HTTPException(detail=...).
+Покрыто тестом на точное совпадение.
+
+## Статус проекта
+☑ Этап 0: подготовка окружения, Git, ruff\
+☑ Этап 1: скелет проекта + Docker\
+☑ Этап 2: конфиг + async БД (SQLAlchemy + Alembic)\
+☑ Этап 3: модели User/Product + валидаторы\
+☑ Этап 4: регистрация и авторизация (JWT + opaque refresh)\
+□ Этап 5: Product CRUD + CLI create-admin\
+□ Этап 6: корзина\
+□ Этап 7: CI + README (расширенный) + coverage badge\
+□ Этап 8: финальный релиз v1.0.0
+
+## Лицензия
+Учебный проект. Свободное использование в образовательных целях.
