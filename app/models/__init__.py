@@ -6,6 +6,7 @@
 """
 
 from app.models.product import Product
+from app.models.refresh_token import RefreshToken
 from app.models.user import User
 
-__all__ = ["User", "Product"]
+__all__ = ["User", "Product", "RefreshToken"]
