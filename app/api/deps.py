@@ -59,3 +59,19 @@ async def get_current_user(
     if user is None:
         _raise_unauthorized()
     return user
+
+
+async def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    """
+    Зависимость для админских эндпоинтов.
+
+    Порядок важен: сначала Depends(get_current_user) → для неавторизованного
+    бросит 401 (с нашим точным телом). Только потом проверяем is_admin → 403.
+    То есть 401 всегда приоритетнее 403 — как и должно быть.
+    """
+    if not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required",
+        )
+    return current_user
