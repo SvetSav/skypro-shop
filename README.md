@@ -1,5 +1,8 @@
 # Skypro Shop API
 
+[![CI](https://github.com/SvetSav/skypro-shop/actions/workflows/ci.yml/badge.svg)](https://github.com/SvetSav/skypro-shop/actions/workflows/ci.yml)
+[![Coverage](https://raw.githubusercontent.com/SvetSav/skypro-shop/python-coverage-comment-action-data/badge.svg)](https://github.com/SvetSav/skypro-shop/tree/python-coverage-comment-action-data)
+
 API backend для сервиса покупки товаров для авторизованных пользователей.
 
 ## О проекте
@@ -233,6 +236,20 @@ ruff check --fix .  # автоисправления
 | DELETE | `/api/v1/cart` | Авторизованный | Полная очистка (204) |
 | GET | `/api/v1/cart/total` | Авторизованный | Сумма (только active-товары) |
 
+## Swagger UI
+
+Интерактивная документация API доступна по адресу:
+
+- **Локально:** http://localhost:8000/docs
+- **ReDoc:** http://localhost:8000/redoc
+
+Swagger генерируется автоматически из Pydantic-схем и типов FastAPI. В интерфейсе можно:
+- Посмотреть все эндпоинты с параметрами и схемами ответов.
+- Авторизоваться (кнопка **Authorize** → вставить access_token).
+- Выполнить запрос («Try it out» → **Execute**) без `curl`.
+
+Пример для скриншота: `POST /api/v1/auth/register` → успешный ответ 201.
+
 ## Примеры запросов (curl)
 
 Регистрация
@@ -360,7 +377,7 @@ Refresh — 256 бит энтропии, можно быстрый sha256 (де�
 ☑ Этап 4: регистрация и авторизация (JWT + opaque refresh)\
 ☑ Этап 5: Product CRUD + CLI create-admin\
 ☑ Этап 6: корзина\
-□ Этап 7: CI + README (расширенный) + coverage badge\
+☑ Этап 7: CI + README (расширенный) + coverage badge\
 □ Этап 8: финальный релиз v1.0.0
 
 ## Лицензия
