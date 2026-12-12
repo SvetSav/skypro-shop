@@ -128,7 +128,7 @@ async def clean_tables(db_session, test_engine):
     async with test_engine.begin() as conn:
         await conn.execute(
             text(
-                "TRUNCATE TABLE refresh_tokens, users, products "
+                "TRUNCATE TABLE cart_items, carts, refresh_tokens, users, products "
                 "RESTART IDENTITY CASCADE"
             )
         )
