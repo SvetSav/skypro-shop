@@ -227,8 +227,11 @@ ruff check --fix .  # автоисправления
 | POST | `/api/v1/products` | Админ | Создать товар |
 | PATCH | `/api/v1/products/{id}` | Админ | Частичное обновление |
 | DELETE | `/api/v1/products/{id}` | Админ | Soft delete (`is_active=False`) |
-
-Планируются: POST /api/v1/cart/items, DELETE /api/v1/cart/items/{id}, DELETE /api/v1/cart, GET /api/v1/cart/total.
+| GET | `/api/v1/cart` | Авторизованный | Корзина пользователя (404, если пусто) |
+| POST | `/api/v1/cart/items` | Авторизованный | Batch-добавление товаров |
+| DELETE | `/api/v1/cart/items/{id}` | Авторизованный | Удалить позицию |
+| DELETE | `/api/v1/cart` | Авторизованный | Полная очистка (204) |
+| GET | `/api/v1/cart/total` | Авторизованный | Сумма (только active-товары) |
 
 ## Примеры запросов (curl)
 
@@ -285,6 +288,46 @@ curl -X DELETE http://localhost:8000/api/v1/products/1 \
   -H "Authorization: Bearer $TOKEN"
 ```
 
+Cart
+
+Добавить 2 товара (batch). Атомарно: если хоть один невалиден — 404.
+```
+curl -X POST http://localhost:8000/api/v1/cart/items \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"items":[{"product_id":1,"quantity":2},{"product_id":2,"quantity":1}]}'
+```
+
+Корзина целиком
+```
+curl http://localhost:8000/api/v1/cart -H "Authorization: Bearer $TOKEN"
+```
+
+Сумма (неактивные товары игнорируются)
+```
+curl http://localhost:8000/api/v1/cart/total -H "Authorization: Bearer $TOKEN"
+# {"total": 500}
+```
+
+Удалить позицию
+```
+curl -X DELETE http://localhost:8000/api/v1/cart/items/1 \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Очистить корзину
+```
+curl -X DELETE http://localhost:8000/api/v1/cart \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+**Поведение:**
+- Повторное добавление того же товара **увеличивает quantity** (не отклоняется, не дублирует строку) —
+`UNIQUE(cart_id, product_id)` + `ON CONFLICT DO UPDATE`.
+- Если товар стал `is_active=False` после добавления — он **остаётся** в корзине (не ломаем историю),
+но **не учитывается** в `GET /cart/total`.
+- Корзина создаётся **лениво**: пока пользователь ничего не добавил, `GET /cart` вернёт 404.
+
 ## Известные ограничения и принятые решения
 ### Трактовка ТЗ по паролю
 ТЗ требует: «≥8 символов, только латиница, ≥1 uppercase, ≥1 спецсимвол $%&!:».
@@ -315,8 +358,8 @@ Refresh — 256 бит энтропии, можно быстрый sha256 (де�
 ☑ Этап 2: конфиг + async БД (SQLAlchemy + Alembic)\
 ☑ Этап 3: модели User/Product + валидаторы\
 ☑ Этап 4: регистрация и авторизация (JWT + opaque refresh)\
-□ Этап 5: Product CRUD + CLI create-admin\
-□ Этап 6: корзина\
+☑ Этап 5: Product CRUD + CLI create-admin\
+☑ Этап 6: корзина\
 □ Этап 7: CI + README (расширенный) + coverage badge\
 □ Этап 8: финальный релиз v1.0.0
 
