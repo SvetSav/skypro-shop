@@ -160,25 +160,37 @@ docker compose exec app python -m app.cli create-admin --email admin@example.com
 (CLI будет добавлен на следующем этапе — Этап 5.)
 
 ## Запуск тестов
+Тесты запускаются **внутри Docker-контейнера** — это гарантирует, 
+что тестовая среда идентична production (Linux + `asyncpg`).
+
+### Один раз: создать тестовую БД
 
 ```
-# Убедитесь, что контейнер db запущен
-docker compose up -d db
-
-# Создайте тестовую БД (один раз)
 docker compose exec db psql -U skypro_user -d skypro_db -c "CREATE DATABASE skypro_test_db;"
-
-# Запустите тесты
-pytest -v
 ```
 
-Ожидается: все тесты PASSED, покрытие TOTAL ≥ 75% (проверка: pytest --cov=app --cov-report=term-missing).
+### Запустить тесты
 
-## Особенности на Windows
-В тестах используется драйвер psycopg (async) вместо asyncpg, 
-потому что asyncpg 0.31 на Python 3.14 + Windows нестабилен на уровне TCP (ConnectionResetError). 
-В production (Docker/Linux) используется asyncpg — быстрый нативный драйвер. 
-Подробнее — в разделе «Известные ограничения».
+```
+docker compose exec app pytest -v
+```
+
+**Ожидается:** все тесты `PASSED`.
+
+### Покрытие
+
+```
+docker compose exec app pytest --cov=app --cov-report=term-missing
+```
+
+Порог покрытия — 75% (требование ТЗ). На финальном этапе в CI будет `--cov-fail-under=75` — сборка упадёт, если покрытие ниже.
+
+### Почему не `pytest` на хосте
+
+`asyncpg 0.31` на Python 3.14 + Windows нестабилен на уровне TCP (`ConnectionResetError` из-за конфликта 
+`ProactorEventLoop` и socket-стека). В Docker-контейнере (Linux) такой проблемы нет.
+Production работает на `asyncpg` (Linux) — поэтому тесты в Docker запускают **тот же драйвер**, 
+что и production.
 
 ## Линтер
 
