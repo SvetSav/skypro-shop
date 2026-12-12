@@ -147,3 +147,47 @@ async def revoke_refresh_token(db: AsyncSession, raw_token: str) -> None:
     if rt is not None and not rt.revoked:
         rt.revoked = True
         await db.commit()
+
+
+async def create_admin_user(
+    db: AsyncSession,
+    email: str,
+    password: str,
+    phone: str,
+    full_name: str = "Administrator",
+) -> User:
+    """
+    Создаёт администратора. Используется ТОЛЬКО в CLI (bootstrap) и в тестах.
+
+    Публичного эндпоинта смены роли НЕТ — это устранение вектора эскалации
+    привилегий: если бы был POST /users/me/make-admin, любой зарегистрированный
+    пользователь мог бы вызвать его и стать админом. CLI требует доступа
+    к серверу/контейнеру — доверенный внеполосный канал.
+
+    Пароль не валидируется по regex схемы UserCreate: CLI-канал доверенный,
+    ответственность за пароль — на администраторе сервера.
+    """
+    existing = await db.execute(select(User).where(User.email == email))
+    if existing.scalar_one_or_none() is not None:
+        raise EmailAlreadyExists()
+
+    user = User(
+        full_name=full_name,
+        email=email,
+        phone=phone,
+        hashed_password=hash_password(password),
+        is_admin=True,
+    )
+    db.add(user)
+    try:
+        await db.commit()
+    except IntegrityError as e:
+        await db.rollback()
+        err = str(e.orig)
+        if "users_email_key" in err or "ix_users_email" in err:
+            raise EmailAlreadyExists() from e
+        if "users_phone_key" in err:
+            raise PhoneAlreadyExists() from e
+        raise
+    await db.refresh(user)
+    return user
