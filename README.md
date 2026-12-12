@@ -380,5 +380,79 @@ Refresh — 256 бит энтропии, можно быстрый sha256 (де�
 ☑ Этап 7: CI + README (расширенный) + coverage badge\
 □ Этап 8: финальный релиз v1.0.0
 
+## Соответствие ТЗ
+
+Таблица строго соответствует пунктам из Технического Задания.
+
+### Задача
+
+| Пункт ТЗ (цитата) | Реализация (файл) | Тест |
+|---|---|---|
+| **Регистрация: ФИО, email (уникальный), телефон (уникальный), пароль и подтверждение. Все поля обязательны.** | `app/schemas/user.py::UserCreate`, `app/api/v1/endpoints/auth.py::register` | `test_register_success`, `test_register_passwords_mismatch` |
+| **Пароль: не менее 8 символов, только латиница, минимум 1 символ верхнего регистра, минимум 1 спецсимвол ($%&!:).** | `app/schemas/user.py::validate_password` (regex) | `test_register_weak_password` (6 кейсов) |
+| **Телефон должен начинаться с +7 и содержать 10 цифр.** | `app/schemas/user.py::UserCreate.phone` (regex `^\+7\d{10}$`) | `test_register_invalid_phone` |
+| **Авторизация с использованием email или телефона и пароля.** | `app/api/v1/endpoints/auth.py::login`, `app/services/auth_service.py::authenticate` | `test_login_by_email_success`, `test_login_by_phone_success` |
+| **После авторизации доступ к списку всех активных товаров.** | `app/api/v1/endpoints/products.py::list_products`, `product_service.py::list_active` (фильтр `is_active=True`) | `test_list_products_as_user_returns_only_active` |
+| **Таблица товаров: name, price, created_at, updated_at, is_active.** | `app/models/product.py`, миграция `1f0c2b33503a` | — (проверяется через CRUD тесты) |
+| **Методы добавления, редактирования и удаления товаров (только админ).** | `app/api/v1/endpoints/products.py`, `app/api/deps.py::require_admin` | `test_create_product_as_admin`, `test_create_product_as_user_forbidden`, `test_update_product_as_user_forbidden` |
+| **Объект корзины, содержащий список товаров.** | `app/models/cart.py` (`Cart`, `CartItem`), миграция `9f615ba24667` | — (проверяется через CRUD корзины) |
+| **Добавление товаров в корзину (одного или нескольких).** | `app/api/v1/endpoints/cart.py::add_items` (batch), `cart_service.py::add_items` | `test_add_single_item`, `test_add_multiple_items_batch` |
+| **Удаление товаров из корзины и полная очистка.** | `app/api/v1/endpoints/cart.py::remove_item`, `clear_cart` | `test_remove_item`, `test_clear_cart`, `test_clear_empty_cart_is_idempotent` |
+| **Общая стоимость товаров в корзине.** | `app/api/v1/endpoints/cart.py::get_total`, `cart_service.py::get_total` | `test_total_counts_active_products` |
+| **Методы регистрации и авторизации доступны без аутентификации.** | `app/api/v1/endpoints/auth.py` (нет `Depends(get_current_user)`) | — (проверяется тем, что тесты логина проходят без токена) |
+| **Методы для работы с товарами и корзиной доступны только авторизованным.** | `app/api/v1/endpoints/products.py`, `cart.py` (все зависят от `get_current_user`) | `test_list_products_unauthorized_exact_401`, `test_get_cart_unauthorized_exact_401` |
+| **При неавторизованном доступе возвращать {code: 401, message: "Unauthorized"} с HTTP 401.** | `app/core/exceptions.py::http_exception_handler` | `test_me_without_token_exact_401` (точное совпадение тела) |
+
+### Технические требования
+
+| Пункт ТЗ (цитата) | Реализация (файл) |
+|---|---|
+| **1. Фреймворк: Использовать FastAPI** | `app/main.py`, `app/api/` |
+| **2. База данных: PostgreSQL** | `docker-compose.yml` (`postgres:16`) |
+| **3. ORM: SQLAlchemy** | `app/db/session.py`, `app/models/` |
+| **4. Контейнеризация: Docker и Docker-compose** | `Dockerfile`, `docker-compose.yml` |
+| **5. Аутентификация и авторизация: JWT** | `app/core/security.py` (PyJWT) |
+| **6. Пароли: требования безопасности (≥8, латиница, upper, спецсимвол)** | `app/core/security.py::hash_password` (bcrypt), `app/schemas/user.py::validate_password` |
+| **7. Телефон: +7 и 10 цифр** | `app/schemas/user.py::UserCreate.phone` |
+| **8. Документация: README.md с описанием и инструкциями** | `README.md` |
+| **9. Качество кода: PEP8, код в Git** | `pyproject.toml` (ruff), GitHub репозиторий, CI (`.github/workflows/ci.yml`) |
+| **10. Тестирование: покрытие не менее 75%** | CI: `pytest --cov-fail-under=75`, badge в README (~92%) |
+| **11. Асинхронность** | `asyncpg`, `AsyncSession`, все эндпоинты `async def` |
+
+## Дополнительные архитектурные решения (сверх ТЗ)
+
+Проект реализован с рядом улучшений, выходящих за рамки базового ТЗ, для повышения безопасности и надёжности.
+
+### 1. Refresh-token: Opaque вместо JWT
+ТЗ требует только «JWT». Было принято решение использовать JWT для access-токенов (TTL 30 минут), 
+а для refresh-токенов — **opaque-строки** (`secrets.token_urlsafe`).
+* **Почему:** JWT-refresh нельзя отозвать до истечения срока без ведения чёрного списка. 
+* Opaque-токен хранится в БД (в виде SHA-256 хеша) и может быть отозван при `/logout` или скомпрометирован.
+* **Файлы:** `app/core/security.py`, `app/models/refresh_token.py`.
+
+### 2. Soft Delete товаров
+ТЗ говорит «удаление товаров». Был реализован **soft delete** (`is_active=False`) вместо физического `DELETE`.
+* **Почему:** физическое удаление сломало бы внешние ключи (FK) из корзины (`CartItem`). 
+* Если пользователь добавил товар, а админ его «удалил», корзина не должна падать с ошибкой.
+* **Файлы:** `app/services/product_service.py::soft_delete`.
+
+### 3. Создание первого администратора через CLI
+ТЗ требует наличия администратора, но не уточняет, как он появляется. 
+Была реализована CLI-команда `python -m app.cli create-admin`.
+* **Почему:** публичный эндпоинт повышения прав — это уязвимость (вектор эскалации привилегий). 
+* CLI — это безопасный внеполосный канал.
+* **Файлы:** `app/cli.py`.
+
+### 4. Защита от Race Condition в корзине
+При параллельных запросах на добавление одного товара используется атомарный 
+`UPSERT`(`INSERT ... ON CONFLICT DO UPDATE`) и ограничение `UNIQUE(cart_id, product_id)`.
+* **Почему:** предотвращает дублирование строк и «lost update» при одновременных запросах.
+* **Файлы:** `app/services/cart_service.py::add_items`.
+
+### 5. Трактовка ТЗ по паролю
+«Только латиница» трактуется как запрет кириллицы (цифры разрешены). 
+Сверх ТЗ добавлены требования к наличию цифры и строчной буквы (стандарт безопасности).
+* **Где менять:** если нужно строго по ТЗ, удалить `(?=.*[a-z])` и `(?=.*\d)` из `app/schemas/user.py::validate_password`.
+
 ## Лицензия
 Учебный проект. Свободное использование в образовательных целях.
