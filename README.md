@@ -149,15 +149,28 @@ curl http://localhost:8000/health
 
 Swagger-документация: http://localhost:8000/docs
 
-### 6. Создать первого администратора
-Публичного эндпоинта смены роли нет — это осознанное решение (вектор эскалации привилегий). 
-Первый админ создаётся через CLI:
+### 6. Создание первого администратора (CLI)
+
+Публичного эндпоинта смены роли **нет** — это осознанное решение: публичный
+эндпоинт повышения в роли — вектор эскалации привилегий (любой пользователь
+мог бы повысить себя до админа). Первый админ создаётся через CLI — доверенный
+внеполосный канал.
 
 ```
-docker compose exec app python -m app.cli create-admin --email admin@example.com --password 'StrongPass1!'
+docker compose exec app python -m app.cli create-admin \
+    --email admin@example.com \
+    --password 'StrongPass1!' \
+    --phone '+71234567890' \
+    [--full-name 'Administrator']
 ```
 
-(CLI будет добавлен на следующем этапе — Этап 5.)
+**Ожидаемый вывод:**
+```
+Admin created: id=1, email=admin@example.com, phone=+71234567890, is_admin=True
+```
+
+После этого можно логиниться под этим email/паролем и работать с
+админскими эндпоинтами (`POST/PATCH/DELETE /api/v1/products`).
 
 ## Запуск тестов
 Тесты запускаются **внутри Docker-контейнера** — это гарантирует, 
@@ -210,8 +223,12 @@ ruff check --fix .  # автоисправления
 | POST | `/api/v1/auth/refresh` | Публичный | Ротация refresh-token |
 | POST | `/api/v1/auth/logout` | Публичный | Отзыв refresh-token |
 | GET | `/api/v1/auth/me` | Авторизованный | Профиль текущего пользователя |
+| GET | `/api/v1/products` | Авторизованный | Список активных товаров |
+| POST | `/api/v1/products` | Админ | Создать товар |
+| PATCH | `/api/v1/products/{id}` | Админ | Частичное обновление |
+| DELETE | `/api/v1/products/{id}` | Админ | Soft delete (`is_active=False`) |
 
-Планируются (Этапы 5–6): GET /api/v1/products, POST/PATCH/DELETE /api/v1/products/{id} (только админ), POST /api/v1/cart/items, DELETE /api/v1/cart/items/{id}, DELETE /api/v1/cart, GET /api/v1/cart/total.
+Планируются: POST /api/v1/cart/items, DELETE /api/v1/cart/items/{id}, DELETE /api/v1/cart, GET /api/v1/cart/total.
 
 ## Примеры запросов (curl)
 
@@ -234,6 +251,38 @@ curl -X POST http://localhost:8000/api/v1/auth/login \
 ```
 curl http://localhost:8000/api/v1/auth/me
 # {"code":401,"message":"Unauthorized"}
+```
+
+Products
+
+**Все эндпоинты требуют `Authorization: Bearer <access_token>`.**
+
+Список активных товаров (любой авторизованный пользователь)
+```
+curl http://localhost:8000/api/v1/products \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Создать товар (только администратор, иначе 403)
+```
+curl -X POST http://localhost:8000/api/v1/products \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Товар","price":1000}'
+```
+
+Обновить товар (только администратор)
+```
+curl -X PATCH http://localhost:8000/api/v1/products/1 \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"price":1500}'
+```
+
+Soft delete — товар скрывается из выдачи, но остаётся в БД (только администратор)
+```
+curl -X DELETE http://localhost:8000/api/v1/products/1 \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Известные ограничения и принятые решения
