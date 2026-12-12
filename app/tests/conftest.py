@@ -1,8 +1,5 @@
-# app/tests/conftest.py
-import asyncio
-import sys
-from collections.abc import AsyncGenerator, Callable, Mapping
-from typing import Any
+from collections.abc import AsyncGenerator
+from os import getenv
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -13,29 +10,25 @@ from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
 
-TEST_DATABASE_URL = "postgresql+psycopg://skypro_user:skypro_password@localhost:5433/skypro_test_db?sslmode=disable"
+# Тесты запускаются внутри Docker-контейнера app (Linux),
+# где asyncpg работает стабильно. Хост `db` — внутреннее DNS-имя
+# Postgres-контейнера. Порт 5432 — стандартный внутри контейнера
+# (на хосте проброшен 5433, но это не влияет на тесты).
+TEST_DATABASE_URL = getenv(
+    "TEST_DATABASE_URL",
+    "postgresql+asyncpg://skypro_user:skypro_password@db:5432/skypro_test_db",
+)
 
-def pytest_asyncio_loop_factories(
-    config: Any, item: Any
-) -> Mapping[str, Callable[[], asyncio.AbstractEventLoop]]:
-    """
-    На Windows принудительно используем SelectorEventLoop,
-    так как asyncpg несовместим с ProactorEventLoop.
-    """
-    if sys.platform == "win32":
-        return {"selector": asyncio.SelectorEventLoop}
-    return {}
 
-@pytest_asyncio.fixture(scope="session", loop_scope="session")
+@pytest_asyncio.fixture(scope="session")
 async def test_engine():
-    """Движок создаётся и закрывается в одном и том же цикле событий."""
     engine = create_async_engine(TEST_DATABASE_URL, echo=False)
     yield engine
     await engine.dispose()
 
-@pytest_asyncio.fixture(scope="session", autouse=True, loop_scope="session")
+
+@pytest_asyncio.fixture(scope="session", autouse=True)
 async def setup_database(test_engine):
-    """Создаёт таблицы один раз перед всеми тестами, дропает после."""
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
@@ -43,18 +36,18 @@ async def setup_database(test_engine):
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 
-@pytest_asyncio.fixture(loop_scope="session")
+
+@pytest_asyncio.fixture
 async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
-    """Сессия для каждого теста."""
     session_maker = async_sessionmaker(
         test_engine, class_=AsyncSession, expire_on_commit=False
     )
     async with session_maker() as session:
         yield session
 
-@pytest_asyncio.fixture(loop_scope="session")
+
+@pytest_asyncio.fixture
 async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
-    """HTTP-клиент с подменённой зависимостью get_db."""
     async def _override_get_db():
         yield db_session
 
@@ -64,9 +57,9 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
         yield ac
     app.dependency_overrides.clear()
 
-@pytest_asyncio.fixture(autouse=True, loop_scope="session")
+
+@pytest_asyncio.fixture(autouse=True)
 async def clean_tables(db_session: AsyncSession, test_engine):
-    """Чистит таблицы между тестами."""
     yield
     await db_session.rollback()
     async with test_engine.begin() as conn:
