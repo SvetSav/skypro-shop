@@ -27,14 +27,15 @@
 | app/schemas/cart.py              |       11 |        0 |    100% |           |
 | app/schemas/product.py           |       11 |        0 |    100% |           |
 | app/schemas/user.py              |       21 |        0 |    100% |           |
-| app/services/auth\_service.py    |       88 |       27 |     69% |59-66, 118, 122, 170-193 |
+| app/services/auth\_service.py    |       88 |       18 |     80% |59-66, 118, 122, 184-191 |
 | app/services/cart\_service.py    |       59 |        1 |     98% |       146 |
 | app/services/product\_service.py |       31 |        0 |    100% |           |
 | app/tests/conftest.py            |       74 |        0 |    100% |           |
 | app/tests/test\_auth.py          |      102 |        0 |    100% |           |
 | app/tests/test\_cart.py          |      107 |        0 |    100% |           |
+| app/tests/test\_cli.py           |       14 |        0 |    100% |           |
 | app/tests/test\_products.py      |       70 |        0 |    100% |           |
-| **TOTAL**                        |  **895** |   **70** | **92%** |           |
+| **TOTAL**                        |  **909** |   **61** | **93%** |           |
 
 
 ## Setup coverage badge
