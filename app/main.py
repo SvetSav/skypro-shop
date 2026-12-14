@@ -7,7 +7,7 @@ from app.core.exceptions import http_exception_handler
 app = FastAPI(
     title="Skypro Shop API",
     description="API backend для сервиса покупки товаров",
-    version="0.4.0",
+    version="1.0.0",
 )
 
 # Кастомный handler: все 401 → ровно {"code": 401, "message": "Unauthorized"}

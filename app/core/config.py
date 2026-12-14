@@ -27,7 +27,7 @@ class Settings(BaseSettings):
 
     # App
     APP_NAME: str = "Skypro Shop API"
-    APP_VERSION: str = "0.4.0"
+    APP_VERSION: str = "1.0.0"
 
     # Auth
     SECRET_KEY: str  # НЕТ default — fail fast, если не задан
