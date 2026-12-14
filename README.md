@@ -18,71 +18,85 @@ API backend для сервиса покупки товаров для авто�
 | Слой | Технология |
 |---|---|
 | Язык | Python 3.14 |
-| Web-фреймворк | FastAPI 0.115+ |
+| Web-фреймворк | FastAPI 0.163+ |
 | ORM | SQLAlchemy 2.0 (async) |
 | БД | PostgreSQL 16 |
 | Драйвер БД | asyncpg 0.31+ |
 | Миграции | Alembic (async template) |
-| Конфиг | pydantic-settings 2.6+ |
+| Конфиг | pydantic-settings 2.16+ |
 | JWT | PyJWT 2.15+ (HS256) |
-| Хеширование паролей | pwdlib + bcrypt |
-| Тесты | pytest + pytest-asyncio + httpx (AsyncClient) |
+| Хеширование паролей | pwdlib 0.4+ + bcrypt |
+| Тесты | pytest 8.4+ + pytest-asyncio 1.4+ + httpx (AsyncClient) + pytest-cov |
 | Линтер | ruff (замена black + isort + flake8) |
 | Контейнеризация | Docker + docker-compose |
-| CI | GitHub Actions (будет добавлен на финальном этапе) |
+| CI | GitHub Actions (Postgres 16, Python 3.14, ruff, pytest, coverage badge) |
 
 ## Структура проекта
+
 ```
 skypro-shop/
+├── .github/
+│   └── workflows/
+│       └── ci.yml                       # CI: Postgres 16, Python 3.14, ruff, pytest, coverage badge
 ├── app/
 │   ├── api/
-│   │   ├── deps.py                     
+│   │   ├── deps.py                      # get_current_user, require_admin
 │   │   └── v1/
-│   │       ├── api.py                 
+│   │       ├── api.py                   # Главный роутер API v1
 │   │       └── endpoints/
-│   │           ├── auth.py              
-│   │           └── health.py            
+│   │           ├── auth.py              # /auth/* (register, login, refresh, logout, me)
+│   │           ├── products.py          # /products/* (CRUD, admin-only для POST/PATCH/DELETE)
+│   │           ├── cart.py              # /cart/* (get, add items, remove item, clear, total)
+│   │           └── health.py            # /health
+│   ├── cli.py                           # CLI create-admin (доверенный канал bootstrap)
 │   ├── core/
-│   │   ├── config.py                    
-│   │   ├── security.py                  
-│   │   └── exceptions.py               
+│   │   ├── config.py                    # Settings (pydantic-settings, чтение .env)
+│   │   ├── security.py                  # JWT, bcrypt, opaque refresh-token
+│   │   └── exceptions.py                # Кастомный handler для 401
 │   ├── db/
-│   │   ├── base.py                      
-│   │   └── session.py                   
+│   │   ├── base.py                      # DeclarativeBase
+│   │   └── session.py                   # async engine, async_sessionmaker, get_db
 │   ├── models/
-│   │   ├── __init__.py                  
-│   │   ├── user.py                      
-│   │   ├── product.py                   
-│   │   └── refresh_token.py            
+│   │   ├── __init__.py
+│   │   ├── user.py                      # User
+│   │   ├── product.py                   # Product
+│   │   ├── refresh_token.py             # RefreshToken (opaque, SHA-256 хеш)
+│   │   └── cart.py                      # Cart (OneToOne к User), CartItem (UNIQUE cart_id+product_id)
 │   ├── schemas/
 │   │   ├── __init__.py
-│   │   ├── user.py                      
-│   │   ├── product.py                   
-│   │   └── auth.py                      
+│   │   ├── user.py                      # UserCreate (валидаторы password/phone/confirm_password), UserRead
+│   │   ├── product.py                   # ProductCreate, ProductUpdate, ProductRead
+│   │   ├── auth.py                      # LoginRequest, TokenResponse, RefreshRequest, LogoutRequest
+│   │   └── cart.py                      # CartItemAdd, AddItemsRequest, CartRead, CartTotal
 │   ├── services/
-│   │   └── auth_service.py              
+│   │   ├── auth_service.py              # register, authenticate, refresh rotation, create_admin_user
+│   │   ├── product_service.py           # list_active, create, update, soft_delete
+│   │   └── cart_service.py              # lazy cart, batch add (ON CONFLICT), remove, clear, total
 │   ├── tests/
-│   │   ├── conftest.py                 
-│   │   └── test_auth.py                 
-│   └── main.py                          
+│   │   ├── conftest.py                  # session fixtures, admin_client, user_client, clean_tables
+│   │   ├── test_auth.py                 # 21 тест
+│   │   ├── test_products.py             # 13 тестов
+│   │   ├── test_cart.py                 # 17 тестов
+│   │   └── test_cli.py                  # 2 теста (create_admin_user)
+│   └── main.py                          # FastAPI app, /health, exception handler
 ├── migrations/
 │   ├── versions/
-│   │   ├── <hash>_init.py                                 
-│   │   ├── <hash>_add_user_and_product_tables.py         
-│   │   └── <hash>_add_refresh_tokens_table.py             
-│   ├── env.py                           
-│   ├── script.py.mako                  
-│   └── README                        
-├── .env.example                  
-├── .gitignore                          
-├── alembic.ini                       
-├── docker-compose.yml              
-├── Dockerfile                    
-├── pyproject.toml                      
-├── requirements.txt                   
-└── README.md                    
+│   │   ├── <hash>_init.py                                     # пустая точка отсчёта
+│   │   ├── <hash>_add_user_and_product_tables.py              # users, products
+│   │   ├── <hash>_add_refresh_tokens_table.py                 # refresh_tokens
+│   │   └── <hash>_add_cart_and_cart_items_tables.py           # carts, cart_items
+│   ├── env.py                           # async Alembic, target_metadata = Base.metadata
+│   ├── script.py.mako
+│   └── README
+├── .env.example                         # шаблон (не содержит секретов)
+├── .gitignore
+├── alembic.ini
+├── docker-compose.yml                   # app + postgres:16, healthcheck, порт 5433
+├── Dockerfile                           # python:3.14-slim, uvicorn
+├── pyproject.toml                       # ruff (E,W,F,I) + pytest + coverage
+├── requirements.txt
+└── README.md
 ```
-
 
 ## Требования
 
@@ -125,8 +139,8 @@ docker compose up --build -d
 
 Запустится контейнер skypro_app (uvicorn на порту 8000).
 
-⚠️ Если на вашей машине уже установлен локальный PostgreSQL на порту 5432 — он конфликтует с Docker. 
-В docker-compose.yml для сервиса db используется проброс 5433:5432 (внешний порт 5433 → внутренний 5432). 
+⚠️ Если на вашей машине уже установлен локальный PostgreSQL на порту 5432 — он конфликтует с Docker.
+В docker-compose.yml для сервиса db используется проброс 5433:5432 (внешний порт 5433 → внутренний 5432).
 Если у вас свободен 5432 — можно вернуть 5432:5432.
 
 ### 4. Применить миграции
@@ -199,7 +213,8 @@ docker compose exec app pytest -v
 docker compose exec app pytest --cov=app --cov-report=term-missing
 ```
 
-Порог покрытия — 75% (требование ТЗ). На финальном этапе в CI будет `--cov-fail-under=75` — сборка упадёт, если покрытие ниже.
+Порог покрытия — 75% (требование ТЗ). В CI используется `--cov-fail-under=75` — сборка упадёт, если покрытие ниже. 
+Текущее покрытие — ~87%.
 
 ### Почему не `pytest` на хосте
 
@@ -218,6 +233,7 @@ ruff check --fix .  # автоисправления
 
 Конфигурация — в pyproject.toml. Правила: pycodestyle (E, W), Pyflakes (F), isort (I).
 
+## API-эндпоинты
 | Метод | Путь | Доступ | Описание |
 |---|---|---|---|
 | GET | `/health` | Публичный | Проверка работоспособности |
@@ -370,15 +386,17 @@ Refresh — 256 бит энтропии, можно быстрый sha256 (де�
 Покрыто тестом на точное совпадение.
 
 ## Статус проекта
-☑ Этап 0: подготовка окружения, Git, ruff\
-☑ Этап 1: скелет проекта + Docker\
-☑ Этап 2: конфиг + async БД (SQLAlchemy + Alembic)\
-☑ Этап 3: модели User/Product + валидаторы\
-☑ Этап 4: регистрация и авторизация (JWT + opaque refresh)\
-☑ Этап 5: Product CRUD + CLI create-admin\
-☑ Этап 6: корзина\
-☑ Этап 7: CI + README (расширенный) + coverage badge\
-□ Этап 8: финальный релиз v1.0.0
+[x] Этап 0: подготовка окружения, Git, ruff
+[x] Этап 1: скелет проекта + Docker
+[x] Этап 2: конфиг + async БД (SQLAlchemy + Alembic)
+[x] Этап 3: модели User/Product + валидаторы
+[x] Этап 4: регистрация и авторизация (JWT + opaque refresh)
+[x] Этап 5: Product CRUD + CLI create-admin
+[x] Этап 6: корзина
+[x] Этап 7: CI + README (расширенный) + coverage badge
+[x] Этап 8: финальный релиз v1.0.0
+
+**Проект готов к защите. Версия 1.0.0.**
 
 ## Соответствие ТЗ
 
@@ -386,7 +404,7 @@ Refresh — 256 бит энтропии, можно быстрый sha256 (де�
 
 ### Задача
 
-| Пункт ТЗ (цитата) | Реализация (файл) | Тест |
+| Пункт ТЗ | Реализация (файл) | Тест |
 |---|---|---|
 | **Регистрация: ФИО, email (уникальный), телефон (уникальный), пароль и подтверждение. Все поля обязательны.** | `app/schemas/user.py::UserCreate`, `app/api/v1/endpoints/auth.py::register` | `test_register_success`, `test_register_passwords_mismatch` |
 | **Пароль: не менее 8 символов, только латиница, минимум 1 символ верхнего регистра, минимум 1 спецсимвол ($%&!:).** | `app/schemas/user.py::validate_password` (regex) | `test_register_weak_password` (6 кейсов) |
@@ -405,19 +423,19 @@ Refresh — 256 бит энтропии, можно быстрый sha256 (де�
 
 ### Технические требования
 
-| Пункт ТЗ (цитата) | Реализация (файл) |
-|---|---|
-| **1. Фреймворк: Использовать FastAPI** | `app/main.py`, `app/api/` |
-| **2. База данных: PostgreSQL** | `docker-compose.yml` (`postgres:16`) |
-| **3. ORM: SQLAlchemy** | `app/db/session.py`, `app/models/` |
-| **4. Контейнеризация: Docker и Docker-compose** | `Dockerfile`, `docker-compose.yml` |
-| **5. Аутентификация и авторизация: JWT** | `app/core/security.py` (PyJWT) |
+| Пункт ТЗ                                                                 | Реализация (файл) |
+|--------------------------------------------------------------------------|---|
+| **1. Фреймворк: Использовать FastAPI**                                   | `app/main.py`, `app/api/` |
+| **2. База данных: PostgreSQL**                                           | `docker-compose.yml` (`postgres:16`) |
+| **3. ORM: SQLAlchemy**                                                   | `app/db/session.py`, `app/models/` |
+| **4. Контейнеризация: Docker и Docker-compose**                          | `Dockerfile`, `docker-compose.yml` |
+| **5. Аутентификация и авторизация: JWT**                                 | `app/core/security.py` (PyJWT) |
 | **6. Пароли: требования безопасности (≥8, латиница, upper, спецсимвол)** | `app/core/security.py::hash_password` (bcrypt), `app/schemas/user.py::validate_password` |
-| **7. Телефон: +7 и 10 цифр** | `app/schemas/user.py::UserCreate.phone` |
-| **8. Документация: README.md с описанием и инструкциями** | `README.md` |
-| **9. Качество кода: PEP8, код в Git** | `pyproject.toml` (ruff), GitHub репозиторий, CI (`.github/workflows/ci.yml`) |
-| **10. Тестирование: покрытие не менее 75%** | CI: `pytest --cov-fail-under=75`, badge в README (~92%) |
-| **11. Асинхронность** | `asyncpg`, `AsyncSession`, все эндпоинты `async def` |
+| **7. Телефон: +7 и 10 цифр**                                             | `app/schemas/user.py::UserCreate.phone` |
+| **8. Документация: README.md с описанием и инструкциями**                | `README.md` |
+| **9. Качество кода: PEP8, код в Git**                                    | `pyproject.toml` (ruff), GitHub репозиторий, CI (`.github/workflows/ci.yml`) |
+| **10. Тестирование: покрытие не менее 75%**                              | CI: `pytest --cov-fail-under=75`,  CI: `pytest --cov-fail-under=75`, badge в README (~87%) |
+| **11. Асинхронность**                                                    | `asyncpg`, `AsyncSession`, все эндпоинты `async def` |
 
 ## Дополнительные архитектурные решения (сверх ТЗ)
 
