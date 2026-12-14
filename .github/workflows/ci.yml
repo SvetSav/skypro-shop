@@ -6,10 +6,6 @@ on:
   pull_request:
     branches: [main]
 
-# Права нужны для:
-#   contents: write — коммит badge в ветку python-coverage-comment-action-data
-#   pull-requests: write — комментарий с покрытием в PR
-#   issues: write — fallback для комментария, если PR-контекст недоступен
 permissions:
   contents: write
   pull-requests: write
@@ -19,9 +15,6 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
-    # Postgres 16 как service-контейнер — requirement ТЗ:
-    # «CI: GitHub Actions (Postgres-сервис, Python 3.14, ruff, pytest,
-    # coverage с порогом, бейдж coverage)».
     services:
       postgres:
         image: postgres:16
@@ -38,8 +31,6 @@ jobs:
           --health-retries 5
 
     env:
-      # pydantic-settings читает эти переменные (см. app/core/config.py).
-      # В CI нет .env-файла, поэтому передаём через env workflow.
       POSTGRES_USER: skypro_user
       POSTGRES_PASSWORD: skypro_password
       POSTGRES_DB: skypro_db
@@ -65,23 +56,17 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install ruff  # <-- ДОБАВЛЕНА ЭТА СТРОКА
 
-      # Fail fast: сначала линтер, потом тесты.
-      # Если код не проходит PEP8 — нет смысла тратить минуты CI на pytest.
       - name: Lint with ruff
         run: ruff check .
 
-      # Создаём тестовую БД (по ТЗ тесты используют отдельную БД,
-      # чтобы не засорять основную).
       - name: Create test database
         run: |
           PGPASSWORD=skypro_password psql \
             -h localhost -U skypro_user -d skypro_db \
             -c "CREATE DATABASE skypro_test_db;"
 
-      # --cov-fail-under=75 — жёсткое требование ТЗ:
-      # «Код должен быть покрыт тестами с покрытием не менее 75%».
-      # Если покрытие ниже — сборка падает (exit code 1), PR не мержится.
       - name: Run tests with coverage
         run: |
           pytest \
@@ -90,7 +75,6 @@ jobs:
             --cov-report=term-missing \
             --cov-fail-under=75
 
-      # Комментарий с покрытием в PR + badge.
       - name: Coverage comment and badge
         if: always()
         uses: py-cov-action/python-coverage-comment-action@v3
